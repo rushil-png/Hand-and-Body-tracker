@@ -288,6 +288,11 @@ def main():
                 cap, cur_w, cur_h = open_camera(cam_index, req_w, req_h)
             elif (cur_w, cur_h) != new_res:
                 print(f"Camera can't do {new_res[0]}x{new_res[1]}; using {cur_w}x{cur_h}")
+            req_w, req_h = cur_w, cur_h
+            failed_reads = 0
+            history["Left"].clear()
+            history["Right"].clear()
+            previous_draw_point.clear()
 
     cap.release()
     cv2.destroyAllWindows()
