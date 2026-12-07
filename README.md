@@ -1,4 +1,4 @@
-# Game-recommendation-website
+# Hand and body tracker
 
 Hand & Body Tracker
 Real-time hand and body tracking using MediaPipe. Draws a chibi silhouette over your body and overlays hand landmarks on the webcam feed.
