@@ -34,6 +34,7 @@ PRESETS = [(320, 240), (640, 480), (1280, 720), (1920, 1080)]
 
 # BGR colours per hand
 COLOURS = {"Left": (255, 120, 0), "Right": (0, 140, 255)}
+DRAW_COLOURS = {"Left": (255, 80, 40), "Right": (40, 100, 255)}
 
 
 def dist(a, b):
@@ -144,6 +145,8 @@ def main():
     start = time.time()
     last_ts = -1
     history = {"Left": deque(maxlen=5), "Right": deque(maxlen=5)}  # smooths gesture flicker
+    canvas = None
+    previous_draw_point = {}
     prev_time = start
 
     while cap.isOpened():
@@ -179,6 +182,13 @@ def main():
         last_ts = ts
         result = detector.detect_for_video(mp_image, ts)
 
+        if canvas is None:
+            canvas = frame.copy()
+            canvas[:] = 0
+        elif canvas.shape != frame.shape:
+            canvas = cv2.resize(canvas, (w, h), interpolation=cv2.INTER_AREA)
+            previous_draw_point.clear()
+        frame = cv2.addWeighted(frame, 1.0, canvas, 0.9, 0)
         total = 0
         seen = set()
 
@@ -195,6 +205,21 @@ def main():
             count = sum(up.values())
             total += count
 
+            hand_size = dist(pts[WRIST], pts[MIDDLE_MCP]) or 1.0
+            drawing = dist(pts[THUMB_TIP], pts[8]) / hand_size < 0.42
+            if drawing:
+                draw_point = pts[8]
+                thickness = max(2, int(8 * sc))
+                previous = previous_draw_point.get(side)
+                if previous is None:
+                    cv2.circle(canvas, draw_point, thickness // 2, DRAW_COLOURS[side], -1, cv2.LINE_AA)
+                else:
+                    cv2.line(canvas, previous, draw_point, DRAW_COLOURS[side], thickness, cv2.LINE_AA)
+                    cv2.circle(canvas, draw_point, thickness // 2, DRAW_COLOURS[side], -1, cv2.LINE_AA)
+                previous_draw_point[side] = draw_point
+            else:
+                previous_draw_point.pop(side, None)
+
             for a, b in CONNECTIONS:
                 cv2.line(frame, pts[a], pts[b], colour, line_t)
             for p in pts:
@@ -203,7 +228,7 @@ def main():
             # Label above the hand
             x_min = min(p[0] for p in pts)
             y_min = min(p[1] for p in pts)
-            label = f"{side} hand | {count} | {gesture}"
+            label = f"{side} hand | {count} | {gesture}" + (" | DRAW" if drawing else "")
             (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font, font_t)
             top = max(y_min - int(15 * sc), th + int(10 * sc))
             cv2.rectangle(frame, (x_min - 5, top - th - 8), (x_min + tw + 5, top + 6), colour, -1)
@@ -213,6 +238,9 @@ def main():
         for side in history:
             if side not in seen:
                 history[side].clear()
+        for side in tuple(previous_draw_point):
+            if side not in seen:
+                previous_draw_point.pop(side, None)
 
         now = time.time()
         fps = 1 / (now - prev_time) if now > prev_time else 0
@@ -223,6 +251,12 @@ def main():
                     cv2.FONT_HERSHEY_SIMPLEX, big, (255, 255, 255), max(2, int(4 * sc)))
         cv2.putText(frame, f"Total fingers: {total}", (15, int(40 * sc)),
                     cv2.FONT_HERSHEY_SIMPLEX, big, (0, 0, 0), max(1, int(2 * sc)))
+        cv2.putText(frame, "Pinch thumb + index to draw | C = clear canvas",
+                    (15, int(72 * sc)), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * sc,
+                    (255, 255, 255), max(2, int(3 * sc)))
+        cv2.putText(frame, "Pinch thumb + index to draw | C = clear canvas",
+                    (15, int(72 * sc)), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * sc,
+                    (0, 0, 0), max(1, int(1 * sc)))
         info = f"{w}x{h}  |  {fps:.0f} FPS  |  1-4 or +/- = resolution, ESC = quit"
         cv2.putText(frame, info, (15, h - int(15 * sc)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6 * sc, (255, 255, 255), font_t)
@@ -232,6 +266,9 @@ def main():
         key = cv2.waitKey(1) & 0xFF
         if key == 27:  # ESC
             break
+        if key in (ord("c"), ord("C")):
+            canvas.fill(0)
+            previous_draw_point.clear()
 
         new_res = None
         if ord("1") <= key <= ord("4"):
@@ -251,10 +288,6 @@ def main():
                 cap, cur_w, cur_h = open_camera(cam_index, req_w, req_h)
             elif (cur_w, cur_h) != new_res:
                 print(f"Camera can't do {new_res[0]}x{new_res[1]}; using {cur_w}x{cur_h}")
-            req_w, req_h = cur_w, cur_h
-            failed_reads = 0
-            history["Left"].clear()
-            history["Right"].clear()
 
     cap.release()
     cv2.destroyAllWindows()
